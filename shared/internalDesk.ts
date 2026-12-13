@@ -39,6 +39,20 @@ export type Branch = {
   longitude: number;
 };
 
+export const BRANCH_WHATSAPP: Record<string, string> = {
+  merkez: "905550100100",
+  kadikoy: "905550100101",
+  besiktas: "905550100102",
+  sisli: "905550100103",
+  bakirkoy: "905550100104",
+  uskudar: "905550100105",
+  atasehir: "905550100106",
+  beyoglu: "905550100107",
+  maltepe: "905550100108",
+  pendik: "905550100109",
+  basaksehir: "905550100110",
+};
+
 export const BRANCHES: readonly Branch[] = [
   { id: "kadikoy", name: "Kadıköy", district: "Kadıköy", address: "Caferağa, Moda Caddesi No:14", latitude: 40.9903, longitude: 29.0291 },
   { id: "besiktas", name: "Beşiktaş", district: "Beşiktaş", address: "Sinanpaşa, Barbaros Bulvarı No:52", latitude: 41.0428, longitude: 29.0072 },
@@ -198,6 +212,8 @@ export type JobRecord = {
   estimateChargeTl: number;
   estimatePayoutTl: number;
   note: string;
+  source: "desk" | "reis";
+  customerPhone: string;
   createdAt: string;
   updatedAt: string;
 };

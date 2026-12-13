@@ -37,12 +37,14 @@ import {
   ledgerTitle,
   locationById,
   pairRoomId,
+  BRANCH_WHATSAPP,
   roomAccess,
   roomKind,
   roomTitle,
   visibleCharge,
   visiblePayout,
 } from "../shared/internalDesk";
+import { COURIER_WHATSAPP, normalizePhone, parseReisMessage, reisJobText, whatsappLink } from "../shared/reisOrder";
 
 export class DeskError extends Error {
   constructor(
@@ -139,6 +141,8 @@ function seedState(now: string): DeskState {
       id: "job-1",
       code: "MK-2401",
       type: "hub",
+      source: "desk",
+      customerPhone: "",
       direction: "to_central",
       storeBranchId: "kadikoy",
       fromBranchId: "kadikoy",
@@ -165,6 +169,8 @@ function seedState(now: string): DeskState {
       id: "job-2",
       code: "MK-2402",
       type: "hub",
+      source: "desk",
+      customerPhone: "",
       direction: "from_central",
       storeBranchId: "besiktas",
       fromBranchId: CENTRAL_BRANCH.id,
@@ -191,6 +197,8 @@ function seedState(now: string): DeskState {
       id: "job-3",
       code: "MK-2403",
       type: "hub",
+      source: "desk",
+      customerPhone: "",
       direction: "to_central",
       storeBranchId: "bakirkoy",
       fromBranchId: "bakirkoy",
@@ -334,6 +342,9 @@ export function createInternalDesk(now: () => string = () => new Date().toISOStr
       requestedBy: job.requestedBy,
       courierId: job.courierId,
       courierName: job.courierId ? person(job.courierId)?.name ?? null : null,
+      source: job.source,
+      customerPhone: job.customerPhone,
+      whatsapp: whatsappFor(actor, job),
       note: job.note,
       branchChargeTl: visibleCharge(actor, job),
       courierPayoutTl: visiblePayout(actor, job),
@@ -392,7 +403,24 @@ export function createInternalDesk(now: () => string = () => new Date().toISOStr
     return job;
   }
 
-  function originBranch(actor: Staff, requested?: string) {
+  function canImportReis(actor: Staff) {
+  return actor.role === "admin" || actor.role === "central_manager" || actor.role === "branch_manager" || actor.role === "branch_staff";
+}
+
+function whatsappFor(actor: Staff, job: JobRecord) {
+  const addressLine = job.type === "local" ? `${job.neighborhood}, ${job.street} No:${job.buildingNo}, ${job.district}` : "";
+  const text = reisJobText({ code: job.code, product: job.product, quantity: job.quantity, addressLine, addressDetail: job.addressDetail });
+  const ops = actor.role === "central_manager" || actor.role === "admin" || actor.role === "courier_lead";
+  const courierPhone = job.courierId ? COURIER_WHATSAPP[job.courierId] : undefined;
+  const branchPhone = BRANCH_WHATSAPP[job.storeBranchId];
+  return {
+    customerUrl: job.customerPhone ? whatsappLink(job.customerPhone, text) : null,
+    courierUrl: (ops || actor.role === "branch_manager" || actor.role === "branch_staff") && courierPhone ? whatsappLink(courierPhone, text) : null,
+    branchUrl: (ops || actor.role === "courier") && branchPhone ? whatsappLink(branchPhone, text) : null,
+  };
+}
+
+function originBranch(actor: Staff, requested?: string) {
     if (requested && actor.role !== "central_manager" && requested !== actor.branchId) {
       throw new DeskError("Bu şube adına iş açma yetkiniz yok", "FORBIDDEN");
     }
@@ -401,6 +429,14 @@ export function createInternalDesk(now: () => string = () => new Date().toISOStr
       throw new DeskError("Bu şube adına iş açma yetkiniz yok", "FORBIDDEN");
     }
     return branchById(branchId)!;
+  }
+
+  function reisBranch(actor: Staff, requested?: string) {
+    if (actor.role === "central_manager" || actor.role === "admin") {
+      if (!requested || !branchById(requested)) throw new DeskError("Şube seçin");
+      return branchById(requested)!;
+    }
+    return originBranch(actor, requested);
   }
 
   function listedPrice(branchId: string) {
@@ -522,6 +558,7 @@ export function createInternalDesk(now: () => string = () => new Date().toISOStr
         note: "Her şube kendi İstanbul bölgesinde adres yazıp kurye çağırır. Fiyat listesini admin görür, açar ve kapatır.",
         capabilities: {
           canCreate: actor.role === "central_manager" || actor.role === "branch_manager" || actor.role === "branch_staff",
+          canImportReis: canImportReis(actor),
           canEditTariff: canEditTariff(actor.role),
           canViewTariff: canViewTariff(actor.role),
           canViewLedger: canViewLedger(actor.role),
@@ -564,6 +601,8 @@ export function createInternalDesk(now: () => string = () => new Date().toISOStr
         id: nextId("job"),
         code: `MK-${state.transferSeq}`,
         type: "hub",
+        source: "desk",
+        customerPhone: "",
         direction: input.direction,
         storeBranchId: store.id,
         fromBranchId: towardCentral ? store.id : CENTRAL_BRANCH.id,
@@ -618,6 +657,94 @@ export function createInternalDesk(now: () => string = () => new Date().toISOStr
         id: nextId("job"),
         code: `IS-${state.localSeq}`,
         type: "local",
+        source: "desk",
+        customerPhone: "",
+        direction: "local",
+        storeBranchId: store.id,
+        fromBranchId: store.id,
+        toBranchId: store.id,
+        destinationLabel: `${neighborhood}, ${street} No:${buildingNo}, ${district}`,
+        district,
+        neighborhood,
+        street,
+        buildingNo,
+        addressDetail,
+        product: requiredText(input.product, 2, 120, "Ürün"),
+        quantity: whole(input.quantity, 1, 500, "Adet"),
+        weightKg: weight(input.weightKg),
+        distanceKm: quote.distanceKm,
+        status,
+        requestedBy: actor.id,
+        approvedBy: actor.id,
+        courierId,
+        branchChargeTl: quote.branchChargeTl,
+        courierPayoutTl: quote.courierPayoutTl,
+        estimateChargeTl: quote.branchChargeTl,
+        estimatePayoutTl: quote.courierPayoutTl,
+        note: cleanText(input.note ?? "", 300),
+        createdAt: when,
+        updatedAt: when,
+      };
+      state.jobs.push(job);
+      return jobView(actor, job);
+    },
+    prepareReisOrder(actor: Staff, input: { text: string; branchId?: string }) {
+      if (!canImportReis(actor)) throw new DeskError("Reis siparişini aktarma yetkiniz yok", "FORBIDDEN");
+      const draft = parseReisMessage(input.text);
+      const branchId = input.branchId || draft.branchId || actor.branchId || "";
+      if (branchId && actor.role !== "central_manager" && actor.role !== "admin" && branchId !== actor.branchId) {
+        throw new DeskError("Bu şube adına iş açma yetkiniz yok", "FORBIDDEN");
+      }
+      const branch = branchId ? branchById(branchId) : null;
+      if (branch) {
+        draft.branchId = branch.id;
+        draft.branchName = branch.name;
+      }
+      let quote: { distanceKm: number; branchChargeTl: number | null; courierPayoutTl: number | null } | null = null;
+      let quoteError: string | null = state.priceListOpen ? null : "Fiyat listesi kapalı";
+      if (branch && draft.district && state.priceListOpen) {
+        try {
+          const priced = localQuote(branch, draft.district);
+          quote = {
+            distanceKm: priced.distanceKm,
+            branchChargeTl: canSeePrices(actor.role) ? priced.branchChargeTl : null,
+            courierPayoutTl: canSeePrices(actor.role) ? priced.courierPayoutTl : null,
+          };
+          quoteError = null;
+        } catch (error) {
+          quoteError = error instanceof DeskError ? error.message : error instanceof Error ? error.message : "İlçe bu bölgede değil";
+        }
+      }
+      return { draft, priceListOpen: state.priceListOpen, quote, quoteError };
+    },
+    importReisOrder(actor: Staff, input: { branchId?: string; district: string; neighborhood: string; street: string; buildingNo: string; addressDetail: string; product: string; quantity: number; weightKg: number; note?: string; customerPhone?: string; courierId?: string }) {
+      if (!canImportReis(actor)) throw new DeskError("Reis siparişini aktarma yetkiniz yok", "FORBIDDEN");
+      assertPriceListOpen();
+      const store = reisBranch(actor, input.branchId);
+      const district = requiredText(input.district, 2, 40, "İlçe");
+      const quote = localQuote(store, district);
+      const neighborhood = requiredText(input.neighborhood, 2, 80, "Mahalle");
+      const street = requiredText(input.street, 2, 120, "Sokak");
+      const buildingNo = requiredText(input.buildingNo, 1, 20, "Bina no");
+      const addressDetail = requiredText(input.addressDetail, 2, 240, "Adres detayı");
+      const customerPhone = input.customerPhone ? normalizePhone(input.customerPhone) : "";
+      if (input.customerPhone && !customerPhone) throw new DeskError("WhatsApp numarası geçersiz");
+      let courierId: string | null = null;
+      let status: JobRecord["status"] = "approved";
+      if (input.courierId) {
+        const courier = requirePerson(input.courierId);
+        if (courier.role !== "courier") throw new DeskError("İş yalnız kurye çalışanına atanır");
+        courierId = courier.id;
+        status = "assigned";
+      }
+      const when = now();
+      state.localSeq += 1;
+      const job: JobRecord = {
+        id: nextId("job"),
+        code: `IS-${state.localSeq}`,
+        type: "local",
+        source: "reis",
+        customerPhone: customerPhone ?? "",
         direction: "local",
         storeBranchId: store.id,
         fromBranchId: store.id,

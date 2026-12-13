@@ -176,6 +176,7 @@ function Desk({ home, onLeave }: { home: HomeData; onLeave: () => void }) {
             <p className="text-sm text-slate-500">{home.actor.roleLabel}{home.actor.branchId ? ` · ${home.branches.find(branch => branch.id === home.actor.branchId)?.name}` : ""}</p>
           </div>
           <div className="flex gap-2">
+            <Button variant="outline" className="rounded-xl" onClick={() => window.location.assign("/reis")}>Reis</Button>
             <Button variant="outline" className="rounded-xl" onClick={() => window.location.assign("/")}>Müşteri uygulaması</Button>
             <Button variant="ghost" className="rounded-xl" onClick={() => logout.mutate(undefined, { onSettled: () => { onLeave(); utils.internalDesk.home.reset(); } })}>Çıkış</Button>
           </div>
@@ -294,6 +295,9 @@ function JobCard({ job, couriers, courierId, onCourier, busy, onApprove, onAssig
       </dl>
       {job.note && <p className="mt-3 text-sm text-slate-500">{job.note}</p>}
       <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+        {job.whatsapp.customerUrl && <a className="inline-flex h-11 items-center justify-center rounded-xl bg-[#128C7E] px-4 text-sm font-bold text-white" href={job.whatsapp.customerUrl} target="_blank" rel="noreferrer">Müşteriye WhatsApp</a>}
+        {job.whatsapp.courierUrl && <a className="inline-flex h-11 items-center justify-center rounded-xl bg-[#128C7E] px-4 text-sm font-bold text-white" href={job.whatsapp.courierUrl} target="_blank" rel="noreferrer">Kuryeye WhatsApp</a>}
+        {job.whatsapp.branchUrl && <a className="inline-flex h-11 items-center justify-center rounded-xl bg-[#128C7E] px-4 text-sm font-bold text-white" href={job.whatsapp.branchUrl} target="_blank" rel="noreferrer">Şubeye WhatsApp</a>}
         {job.actions.approve && <Button className="rounded-xl bg-[#e54725] hover:bg-[#cf3d1e]" disabled={busy} onClick={onApprove}>Onayla ve ücreti kilitle</Button>}
         {job.actions.assign && couriers.length > 0 && (
           <div className="flex min-w-0 flex-1 gap-2">

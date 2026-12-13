@@ -56,6 +56,22 @@ export const internalDeskRouter = router({
   createHubJob: deskProcedure
     .input(z.object({ branchId: z.string().optional(), direction: z.enum(["to_central", "from_central"]), ...jobText }))
     .mutation(({ ctx, input }) => call(() => internalDeskRuntime.api.createHubJob(ctx.actor, input))),
+  prepareReisOrder: deskProcedure
+    .input(z.object({ text: z.string().trim().min(1).max(2000), branchId: z.string().optional() }))
+    .mutation(({ ctx, input }) => call(() => internalDeskRuntime.api.prepareReisOrder(ctx.actor, input))),
+  importReisOrder: deskProcedure
+    .input(z.object({
+      branchId: z.string().optional(),
+      district: z.string().trim().min(2).max(40),
+      neighborhood: z.string().trim().min(2).max(80),
+      street: z.string().trim().min(2).max(120),
+      buildingNo: z.string().trim().min(1).max(20),
+      addressDetail: z.string().trim().min(2).max(240),
+      customerPhone: z.string().trim().max(20).optional(),
+      courierId: z.string().trim().min(2).max(80).optional(),
+      ...jobText,
+    }))
+    .mutation(({ ctx, input }) => call(() => internalDeskRuntime.api.importReisOrder(ctx.actor, input))),
   createLocalJob: deskProcedure
     .input(z.object({
       branchId: z.string().optional(),

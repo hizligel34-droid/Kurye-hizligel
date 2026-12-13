@@ -158,6 +158,61 @@ describe("internal branch and central courier desk", () => {
     expect(kadikoy?.chargeTl).toBe(10);
     expect(kadikoy?.coverage).toContain("Kadıköy");
   });
+
+  it("turns a Reis group message into a priced job without putting the price on WhatsApp", () => {
+    const desk = createInternalDesk();
+    const staff = actorOf(desk, "kadikoy-calisan");
+    const manager = actorOf(desk, "merkez-mudur");
+    const text = ["Şube: Kadıköy", "İlçe: Üsküdar", "Mahalle: Mimar Sinan", "Sokak: Uncular Caddesi", "Bina: 9", "Detay: Zemin kat", "Ürün: Poşet", "Adet: 1", "Kg: 1", "WhatsApp: 0532 000 11 22", "Not: Kapıda teslim"].join("\n");
+    const prepared = desk.prepareReisOrder(staff, { text });
+    expect(prepared.draft.district).toBe("Üsküdar");
+    expect(prepared.draft.neighborhood).toBe("Mimar Sinan");
+    expect(prepared.draft.customerPhone).toBe("905320001122");
+    expect(prepared.quote?.branchChargeTl).toBeNull();
+    expect(() => desk.prepareReisOrder(actorOf(desk, "besiktas-calisan"), { text })).toThrow(/yetkiniz yok/);
+    const imported = desk.importReisOrder(staff, {
+      district: prepared.draft.district,
+      neighborhood: prepared.draft.neighborhood,
+      street: prepared.draft.street,
+      buildingNo: prepared.draft.buildingNo,
+      addressDetail: prepared.draft.addressDetail,
+      product: prepared.draft.product,
+      quantity: Number(prepared.draft.quantity),
+      weightKg: Number(prepared.draft.weightKg),
+      customerPhone: prepared.draft.customerPhone,
+      note: prepared.draft.note,
+    });
+    expect(imported.source).toBe("reis");
+    expect(imported.code).toMatch(/^IS-/);
+    expect(imported.branchChargeTl).toBeNull();
+    expect(imported.whatsapp.customerUrl).toContain("https://wa.me/905320001122");
+    const message = decodeURIComponent(imported.whatsapp.customerUrl?.split("text=")[1] ?? "");
+    expect(message).toContain("Üsküdar");
+    expect(message).not.toMatch(/₺| TL|bedel/i);
+    expect(desk.home(manager).jobs.find(job => job.id === imported.id)?.branchChargeTl).toBeGreaterThan(120);
+    expect(desk.home(actorOf(desk, "kurye-1")).jobs.find(job => job.code === "MK-2401")?.whatsapp.branchUrl).toContain("wa.me/905550100101");
+    expect(() => desk.importReisOrder(actorOf(desk, "kurye-1"), {
+      district: "Üsküdar",
+      neighborhood: "Mimar Sinan",
+      street: "Uncular Caddesi",
+      buildingNo: "9",
+      addressDetail: "Zemin kat",
+      product: "Poşet",
+      quantity: 1,
+      weightKg: 1,
+    })).toThrow(/yetkiniz yok/);
+    desk.setPriceListOpen(actorOf(desk, "admin"), false);
+    expect(() => desk.importReisOrder(staff, {
+      district: "Kadıköy",
+      neighborhood: "Caferağa",
+      street: "Moda Caddesi",
+      buildingNo: "14",
+      addressDetail: "Giriş kat",
+      product: "Koli",
+      quantity: 1,
+      weightKg: 1,
+    })).toThrow(/Fiyat listesi kapalı/);
+  });
 });
 
 describe("internal desk router", () => {

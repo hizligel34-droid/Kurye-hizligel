@@ -1534,6 +1534,9 @@ export default function Home() {
             <button onClick={() => window.location.assign("/ic-operasyon")}>
               İç masa
             </button>
+            <button onClick={() => window.location.assign("/reis")}>
+              Reis
+            </button>
             {isAuthenticated && (
               <button onClick={() => nav("account")}>{t.account}</button>
             )}
@@ -1549,6 +1552,14 @@ export default function Home() {
               onClick={() => window.location.assign("/ic-operasyon")}
             >
               İç masa
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="md:hidden"
+              onClick={() => window.location.assign("/reis")}
+            >
+              Reis
             </Button>
             <label className="sr-only" htmlFor="language-select">
               {t.language}
