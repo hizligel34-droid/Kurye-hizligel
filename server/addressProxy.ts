@@ -1,4 +1,5 @@
 import type { Express, Request, Response } from "express";
+import { clientAddress, takeBudget } from "./_core/requestBudget";
 
 const SOURCE_BASE = "https://raw.githubusercontent.com/onurusluca/turkey-geo-api/main/data/jsonl";
 const CACHE_TTL_MS = 15 * 60 * 1000;
@@ -106,8 +107,15 @@ function errorResponse(res: Response) {
   return res.status(502).json({ error: "Türkiye geneli adres kaynağına şu an ulaşılamıyor. Lütfen tekrar deneyin." });
 }
 
+function allowAddressLookup(req: Request, res: Response) {
+  if (takeBudget(`address:${clientAddress(req)}`, 40, 60 * 1000)) return true;
+  res.status(429).json({ error: "Adres sorgusu sınırı doldu. Bir süre sonra yeniden deneyin." });
+  return false;
+}
+
 export function registerAddressProxy(app: Express) {
-  app.get("/api/address/provinces", async (_req: Request, res: Response) => {
+  app.get("/api/address/provinces", async (req: Request, res: Response) => {
+    if (!allowAddressLookup(req, res)) return;
     try {
       const data = (await getProvinces()).map(item => ({ id: item.id, name: item.name, postalCode: item.postal_code ?? "" }));
       return res.json({ status: "OK", data });
@@ -117,6 +125,7 @@ export function registerAddressProxy(app: Express) {
   });
 
   app.get("/api/address/districts", async (req: Request, res: Response) => {
+    if (!allowAddressLookup(req, res)) return;
     const provinceId = positiveInteger(req.query.provinceId);
     if (!provinceId) return res.status(400).json({ error: "Geçerli bir il gerekli" });
     try {
@@ -128,6 +137,7 @@ export function registerAddressProxy(app: Express) {
   });
 
   app.get("/api/address/neighborhoods", async (req: Request, res: Response) => {
+    if (!allowAddressLookup(req, res)) return;
     const provinceId = positiveInteger(req.query.provinceId);
     const districtId = positiveInteger(req.query.districtId);
     if (!provinceId || !districtId) return res.status(400).json({ error: "Geçerli il ve ilçe gerekli" });
@@ -144,6 +154,7 @@ export function registerAddressProxy(app: Express) {
   });
 
   app.get("/api/address/streets", async (req: Request, res: Response) => {
+    if (!allowAddressLookup(req, res)) return;
     const provinceId = positiveInteger(req.query.provinceId);
     const districtId = positiveInteger(req.query.districtId);
     const neighborhoodId = positiveInteger(req.query.neighborhoodId);
