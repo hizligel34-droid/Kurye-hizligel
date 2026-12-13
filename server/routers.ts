@@ -1,3 +1,4 @@
+import { TRPCError } from "@trpc/server";
 import { eq, inArray } from "drizzle-orm";
 import { createHash, randomInt } from "node:crypto";
 import { z } from "zod";
@@ -19,6 +20,8 @@ import { isValidTurkeyLocation, publishCourierLocation } from "./realtime";
 import { arePickupAndDeliveryDifferent, isValidBuildingNo, isValidTurkishMobilePhone, isValidTurkishPostalCode, normalizeTurkishMobilePhone } from "@shared/orderValidation";
 import { evaluateDeliveryCoverage } from "@shared/deliveryCoverage";
 import { getAddressSourceHealth } from "./addressProxy";
+import { clientAddress, takeBudget } from "./_core/requestBudget";
+import { internalDeskRouter } from "./internalDeskRouter";
 
 const courierDocumentTypes = ["identity", "license", "vehicle_registration"] as const;
 const courierDocumentContentTypes = ["image/jpeg", "image/png", "application/pdf"] as const;
@@ -172,6 +175,7 @@ export const savedAddressInputSchema = z.object({
 
 export const appRouter = router({
   system: systemRouter,
+  internalDesk: internalDeskRouter,
   auth: router({
     me: publicProcedure.query(opts => opts.ctx.user),
     logout: publicProcedure.mutation(({ ctx }) => { ctx.res.clearCookie(COOKIE_NAME, { ...getSessionCookieOptions(ctx.req), maxAge: -1 }); return { success: true } as const; }),
@@ -235,8 +239,9 @@ export const appRouter = router({
     remove: protectedProcedure.input(z.object({ id: z.number().int().positive() })).mutation(({ ctx, input }) => deleteSavedAddress(ctx.user.id, input.id)),
   }),
   pricing: router({
-    estimate: publicProcedure.input(z.object({ distanceKm: z.number().min(0).optional(), pickupAddress: z.string().min(5).optional(), deliveryAddress: z.string().min(5).optional(), packageWeightKg: z.number().min(0.01).max(50).default(1) })).query(async ({ input }) => {
+    estimate: publicProcedure.input(z.object({ distanceKm: z.number().min(0).optional(), pickupAddress: z.string().min(5).optional(), deliveryAddress: z.string().min(5).optional(), packageWeightKg: z.number().min(0.01).max(50).default(1) })).query(async ({ ctx, input }) => {
       if (input.pickupAddress && input.deliveryAddress) {
+        if (!takeBudget(`map-quote:${clientAddress(ctx.req)}`, 12, 10 * 60 * 1000)) throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: "Adresli fiyat sorgusu sınırı doldu. Bir süre sonra yeniden deneyin." });
         const route = await resolveRoadRoute(input.pickupAddress, input.deliveryAddress);
         return { ...calculateOrderFinancials(route.distanceKm, input.packageWeightKg), durationMinutes: route.durationMinutes, routeStatus: route.status, provider: route.provider };
       }
@@ -308,8 +313,9 @@ export const appRouter = router({
       const bytes = decodeDeliveryPhoto(input.dataBase64, input.contentType);
       const safeName = safeDocumentName(input.fileName);
       const stored = await storagePut(`orders/${order.id}/delivery/${nanoid(10)}-${safeName}`, bytes, input.contentType);
-      await (await getDb())!.update(orders).set({ deliveryPhotoKey: stored.key, deliveryPhotoUrl: stored.url }).where(eq(orders.id, order.id));
-      return { success: true, url: stored.url };
+      const url = await storageGetSignedUrl(stored.key);
+      await (await getDb())!.update(orders).set({ deliveryPhotoKey: stored.key, deliveryPhotoUrl: url }).where(eq(orders.id, order.id));
+      return { success: true, url };
     }),
     completeDelivery: protectedProcedure.input(z.object({ orderId: z.number().int().positive(), deliveryCode: z.string().regex(/^\d{6}$/) })).mutation(async ({ ctx, input }) => {
       const { order, db } = await getAccessibleOrder(input.orderId, ctx.user);
@@ -345,9 +351,11 @@ send: protectedProcedure.input(z.object({ orderId: z.number(), content: z.string
       const photo = decodeChatPhoto(input.dataBase64, input.contentType);
       const safeName = safeDocumentName(input.fileName);
       const stored = await storagePut(`orders/${order.id}/chat/${ctx.user.id}/${nanoid(10)}-${safeName}`, photo.bytes, input.contentType);
-      return addMessage(buildSupportMessagePayload({ orderId: order.id, senderId: ctx.user.id, senderRole: input.senderRole, content: "Fotoğraf gönderildi", detectedLanguage: "und", translatedContent: "Fotoğraf gönderildi", attachmentKey: stored.key, attachmentUrl: stored.url, attachmentContentType: input.contentType, attachmentName: safeName, attachmentSizeBytes: photo.bytes.length }));
+      const attachmentUrl = await storageGetSignedUrl(stored.key);
+      return addMessage(buildSupportMessagePayload({ orderId: order.id, senderId: ctx.user.id, senderRole: input.senderRole, content: "Fotoğraf gönderildi", detectedLanguage: "und", translatedContent: "Fotoğraf gönderildi", attachmentKey: stored.key, attachmentUrl, attachmentContentType: input.contentType, attachmentName: safeName, attachmentSizeBytes: photo.bytes.length }));
     }),
-    assistant: publicProcedure.input(z.object({ question: z.string().min(2), trackingCode: z.string().optional() })).mutation(async ({ input }) => {
+    assistant: publicProcedure.input(z.object({ question: z.string().min(2).max(800), trackingCode: z.string().max(40).optional() })).mutation(async ({ ctx, input }) => {
+      if (!takeBudget(`support-assistant:${clientAddress(ctx.req)}`, 8, 10 * 60 * 1000)) throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: "Destek asistanı sınırı doldu. Bir süre sonra yeniden deneyin." });
       const context = input.trackingCode ? await getOrderByTrackingCode(input.trackingCode) : undefined;
       const response = await invokeLLM({ messages: [
         { role: "system", content: "Sen Run Courier müşteri destek asistanısın. Türkçe yanıt ver. Fiyatlandırma değişmez: 600 TL açılış ücreti ilk 5 km dahil, 5 km sonrası her km 100 TL. Komisyon oranı sistemde sabit %20'dir. Sipariş durumunu yalnızca verilen veriden söyle; kişisel veri isteme ve kesin olmayan teslimat süresi için tahmin olduğunu belirt." },
