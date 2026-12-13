@@ -1,11 +1,14 @@
 import { beforeEach, describe, expect, it } from "vitest";
+
+process.env.INTERNAL_DESK_MANAGER_PIN = "7391";
+process.env.INTERNAL_DESK_PIN_SECRET = "desk-test-secret-not-for-production-use";
 import { BRANCHES, CENTRAL_BRANCH, DEFAULT_TARIFF, hubRoomId } from "../shared/internalDesk";
 import { appRouter } from "./routers";
 import { createInternalDesk, resetInternalDeskForTests } from "./internalDeskStore";
 import type { TrpcContext } from "./_core/context";
 
 function actorOf(desk: ReturnType<typeof createInternalDesk>, staffId: string, pin?: string) {
-  const manager = desk.login("merkez-mudur", "4812");
+  const manager = desk.login("merkez-mudur", process.env.INTERNAL_DESK_MANAGER_PIN ?? "");
   const managerActor = desk.actorFromToken(manager.token)!;
   const code = pin ?? desk.staffCodes(managerActor).find(person => person.id === staffId)?.pin;
   if (!code) throw new Error(`Kod yok: ${staffId}`);
@@ -22,6 +25,7 @@ describe("internal branch and central courier desk", () => {
     expect(desk.directory().branches).toHaveLength(10);
     expect(desk.directory().centralBranch.name).toBe(CENTRAL_BRANCH.name);
     expect(desk.directory().staff.every(person => !("pin" in person))).toBe(true);
+    expect(desk.directory().managerHint).not.toMatch(/\d/);
   });
 
   it("keeps the price list with the admin, including open and close", () => {
@@ -231,7 +235,7 @@ describe("internal desk router", () => {
   it("rejects a closed price list and accepts the manager session", async () => {
     const guest = caller();
     await expect(guest.internalDesk.login({ staffId: "merkez-mudur", pin: "0000" })).rejects.toThrow(/hatalı/);
-    const session = await guest.internalDesk.login({ staffId: "merkez-mudur", pin: "4812" });
+    const session = await guest.internalDesk.login({ staffId: "merkez-mudur", pin: process.env.INTERNAL_DESK_MANAGER_PIN ?? "" });
     const manager = caller(session.token);
     await expect(manager.internalDesk.priceList()).rejects.toThrow(/Fiyat listesini yalnız admin/);
     await expect(manager.internalDesk.setPriceListOpen({ open: false })).rejects.toThrow(/yalnız admin açar ve kapatır/);

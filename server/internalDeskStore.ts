@@ -91,12 +91,19 @@ const blankStop = {
 
 const MANAGER_ID = "merkez-mudur";
 
+function deskPinSecret() {
+  const secret = process.env.INTERNAL_DESK_PIN_SECRET?.trim() ?? "";
+  return secret.length >= 16 ? secret : "";
+}
+
 function pinFor(staffId: string) {
   if (staffId === MANAGER_ID) {
-    const fromEnv = process.env.INTERNAL_DESK_MANAGER_PIN?.replace(/\D/g, "").slice(0, 6);
-    return fromEnv && fromEnv.length >= 4 ? fromEnv : "4812";
+    const fromEnv = process.env.INTERNAL_DESK_MANAGER_PIN?.replace(/\D/g, "").slice(0, 6) ?? "";
+    return fromEnv.length >= 4 ? fromEnv : null;
   }
-  const hash = createHash("sha256").update(`kurye-ic-masa:${staffId}`).digest("hex");
+  const secret = deskPinSecret();
+  if (!secret) return null;
+  const hash = createHash("sha256").update(`${secret}\n${staffId}`).digest("hex");
   return String(1000 + (parseInt(hash.slice(0, 6), 16) % 9000));
 }
 
@@ -130,7 +137,11 @@ function sameSecret(left: string, right: string) {
 function seedState(now: string): DeskState {
   if (BRANCHES.length !== BRANCH_LIMIT) throw new Error("Şube sayısı 10 olmalıdır");
   const staff = buildStaff();
-  const pins = new Map(staff.map(person => [person.id, pinFor(person.id)]));
+  const pins = new Map<string, string>();
+  for (const person of staff) {
+    const pin = pinFor(person.id);
+    if (pin) pins.set(person.id, pin);
+  }
   const tariff = { ...DEFAULT_TARIFF };
   const prices = buildPriceList(tariff);
   const kadikoy = prices.find(row => row.branchId === "kadikoy")!;
@@ -521,7 +532,7 @@ function originBranch(actor: Staff, requested?: string) {
         centralBranch: { id: CENTRAL_BRANCH.id, name: CENTRAL_BRANCH.name, district: CENTRAL_BRANCH.district, address: CENTRAL_BRANCH.address },
         branches: BRANCHES.map(branch => ({ id: branch.id, name: branch.name, district: branch.district, address: branch.address, coverage: regionDistricts(branch.id).join(", ") })),
         staff: state.staff.map(publicPerson),
-        managerHint: "İlk merkez müdür kodu 4812. Diğer personel kodlarını merkez müdür ekranından paylaşın.",
+        managerHint: state.pins.has(MANAGER_ID) ? "Giriş kodunu yöneticinizden alın. Personel kodlarını merkez müdür, personel ekranından paylaşır." : "Giriş kodu henüz tanımlanmadı.",
       };
     },
     login(staffId: string, pin: string) {
@@ -529,7 +540,8 @@ function originBranch(actor: Staff, requested?: string) {
       if (!actor) throw new DeskError("Giriş kodu hatalı", "FORBIDDEN");
       const attempts = state.failures.get(staffId) ?? 0;
       if (attempts >= 8) throw new DeskError("Çok fazla hatalı deneme. Sunucu yenilenene kadar bu kart kilitli.", "FORBIDDEN");
-      const expected = state.pins.get(staffId) ?? "";
+      const expected = state.pins.get(staffId);
+      if (!expected) throw new DeskError("Giriş kodu tanımlı değil", "FORBIDDEN");
       if (!sameSecret(expected, pin.trim())) {
         state.failures.set(staffId, attempts + 1);
         throw new DeskError("Giriş kodu hatalı", "FORBIDDEN");
