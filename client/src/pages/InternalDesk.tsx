@@ -276,7 +276,7 @@ function JobCard({ job, couriers, courierId, onCourier, busy, onApprove, onAssig
     <article className="rounded-3xl bg-white p-4 shadow-sm sm:p-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <p className="text-xs font-bold uppercase tracking-wider text-slate-400">{job.code} · {job.typeLabel}</p>
+          <p className="text-xs font-bold uppercase tracking-wider text-slate-400">{job.code} · {job.typeLabel}{job.source === "reis" ? " · Reis grubu" : ""}</p>
           <h2 className="mt-1 text-lg font-black text-slate-950">{job.product}</h2>
           {job.type === "local" ? (
             <p className="mt-1 text-sm text-slate-600">{job.addressLine}<span className="mt-1 block text-slate-500">{job.addressDetail}</span></p>
