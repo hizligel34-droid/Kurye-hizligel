@@ -23,7 +23,7 @@ export const ROLE_LABELS: Record<InternalRole, string> = {
 export const ROLE_NOTES: Record<InternalRole, string> = {
   central_manager: "On şube ile merkez hattını ve iç muhasebeyi görür. Fiyat listesi adminde.",
   admin: "Fiyat listesini görür, düzenler, açar ve kapatır. Muhasebe defteri bu role kapalıdır.",
-  accountant: "İç muhasebeyi görür ve tahsilatı kapatır. Fiyat listesini göremez ve değiştiremez.",
+  accountant: "İç işleri görür. Fiyat, kurye ödemesi ve muhasebe tutarı bu role kapalıdır.",
   branch_manager: "Kendi bölgesinde İstanbul içi gönderi açar ve merkez kuryesini onaylar. Fiyatlandırma ve muhasebe bu role kapalıdır.",
   branch_staff: "Kendi İstanbul bölgesinde adres yazıp kurye çağırır. Fiyatlandırma ve muhasebe bu role kapalıdır.",
   courier_lead: "Kurye atar ve kurye operasyon sohbetini kullanır. Fiyatlandırma ve muhasebe bu role kapalıdır.",
@@ -338,15 +338,15 @@ export function canViewTariff(role: InternalRole) {
 }
 
 export function canSeePrices(role: InternalRole) {
-  return role === "central_manager" || role === "admin" || role === "accountant";
+  return role === "central_manager" || role === "admin";
 }
 
 export function canViewLedger(role: InternalRole) {
-  return role === "central_manager" || role === "accountant";
+  return role === "central_manager";
 }
 
 export function canSettleLedger(role: InternalRole) {
-  return role === "central_manager" || role === "accountant";
+  return role === "central_manager";
 }
 
 export function ledgerTitle(_role: InternalRole) {
@@ -381,7 +381,7 @@ export function visiblePayout(actor: Staff, job: JobRecord) {
 }
 
 export function filterLedger(actor: Staff, entries: LedgerEntry[]) {
-  if (actor.role === "central_manager" || actor.role === "accountant") return entries;
+  if (actor.role === "central_manager") return entries;
   return [];
 }
 

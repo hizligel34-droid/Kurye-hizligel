@@ -61,6 +61,9 @@ describe("internal branch and central courier desk", () => {
     expect(() => desk.updatePriceList(manager, BRANCHES.map(branch => ({ branchId: branch.id, chargeTl: 10, payoutTl: 5 })))).toThrow(/yalnız admin/);
     desk.updatePriceList(admin, BRANCHES.map(branch => ({ branchId: branch.id, chargeTl: 10, payoutTl: 5 })));
     expect(desk.home(manager).jobs.find(job => job.id === created.id)?.branchChargeTl).toBe(880);
+    expect(desk.home(admin).jobs.find(job => job.id === created.id)?.branchChargeTl).toBe(880);
+    expect(desk.home(accountant).jobs.find(job => job.id === created.id)?.branchChargeTl).toBeNull();
+    expect(desk.home(accountant).jobs.find(job => job.id === created.id)?.courierPayoutTl).toBeNull();
 
     expect(desk.setPriceListOpen(admin, false).open).toBe(false);
     expect(desk.home(staff).priceListOpen).toBe(false);
@@ -102,6 +105,11 @@ describe("internal branch and central courier desk", () => {
     expect(desk.home(courier).jobs.every(job => job.branchChargeTl == null && job.courierPayoutTl == null)).toBe(true);
     expect(desk.home(branchManager).jobs.every(job => job.branchChargeTl == null && job.courierPayoutTl == null)).toBe(true);
     expect(desk.home(lead).jobs.every(job => job.branchChargeTl == null && job.courierPayoutTl == null)).toBe(true);
+    const accountant = actorOf(desk, "muhasebe");
+    expect(desk.home(accountant).ledger).toBeNull();
+    expect(() => desk.ledger(accountant)).toThrow(/Muhasebe bu role kapalı/);
+    expect(desk.home(accountant).jobs.every(job => job.branchChargeTl == null && job.courierPayoutTl == null)).toBe(true);
+    expect(() => desk.settle(accountant, "ldg-1")).toThrow(/Tahsilatı kapatma/);
     expect(() => desk.settle(branchManager, "ldg-1")).toThrow(/Tahsilatı kapatma/);
   });
 
